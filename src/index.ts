@@ -24,6 +24,7 @@ import {
     isEmbed,
     parseMarkdown,
     stripHtml,
+    urlMatches,
     type AssetKind,
     type LinkItem,
     type LinkKind,
@@ -146,6 +147,7 @@ export default class LinkExplorer extends Plugin {
                                 ? plugin.openIsolatedDocs()
                                 : plugin.refresh()),
                         onOpen: (item: LinkItem) => plugin.openItem(item),
+                        onLocate: (item: LinkItem) => void plugin.locateItem(item),
                         onContextMenu: (event: MouseEvent, item: LinkItem) => plugin.showItemMenu(event, item),
                         onSettingsChange: (next: LinkSettings) => plugin.applySettings(next),
                         onOpenSettings: () => plugin.openSettings(),
@@ -261,6 +263,7 @@ export default class LinkExplorer extends Plugin {
             "groupByDoc", "autoRefresh", "maxItems", "maxItemsHint", "save", "cancel",
             "fontSize", "fontSizeHint", "hoverPreview", "previewClose",
             "hideEmptySections", "sortMode", "sortDefault", "sortTitle", "sortUpdated",
+            "locateInDoc", "locateFailed",
         ];
         const result: Record<string, string> = {};
         for (const key of keys) result[key] = this.t(key, key);
@@ -938,6 +941,178 @@ export default class LinkExplorer extends Plugin {
         }
     }
 
+    private canLocateItem(item: LinkItem): boolean {
+        const docID = linkState.docID;
+        if (!docID || !item) return false;
+        if (item.sourceDocID && item.sourceDocID !== docID) return false;
+        if (item.sourceBlockID) return true;
+        return item.kind === "external" || item.kind === "asset" ||
+            item.kind === "reference" || item.kind === "embed";
+    }
+
+    /** Scroll to the block that contains the link inside the current document and flash it. */
+    private async locateItem(item: LinkItem) {
+        if (!item || this.disposed) return;
+        const failed = () => showMessage(
+            this.t("locateFailed", "Could not locate this link in the document"), 3000, "info");
+        if (!this.canLocateItem(item)) {
+            failed();
+            return;
+        }
+        try {
+            if (item.sourceBlockID && ID_RE.test(item.sourceBlockID)) {
+                this.focusBlockInDoc(item.sourceBlockID);
+                return;
+            }
+            const docID = linkState.docID || item.sourceDocID || this.lastRootID;
+            if (!docID || !ID_RE.test(docID)) return;
+            const domBlock = this.findSourceBlockInDom(docID, item);
+            if (domBlock) {
+                this.focusBlockInDoc(domBlock);
+                return;
+            }
+            const markdownBlock = await this.findSourceBlockByMarkdown(docID, item);
+            if (this.disposed) return;
+            if (markdownBlock) {
+                this.focusBlockInDoc(markdownBlock);
+                return;
+            }
+            failed();
+        } catch (error) {
+            console.error("[siyuan-link-explorer] locate item failed", error);
+            failed();
+        }
+    }
+
+    private focusBlockInDoc(blockID: string): boolean {
+        if (!blockID || !ID_RE.test(blockID)) return false;
+        try {
+            for (const editor of getAllEditor()) {
+                const protyle = editor?.protyle as any;
+                const wysiwyg = protyle?.wysiwyg?.element as HTMLElement | undefined;
+                if (!protyle || !wysiwyg) continue;
+                if (linkState.docID && protyle.block?.rootID && protyle.block.rootID !== linkState.docID) continue;
+                if (!protyle.element?.closest?.(".layout__wnd--active")) continue;
+                const candidates = Array.from(wysiwyg.querySelectorAll<HTMLElement>(`[data-node-id="${blockID}"]`));
+                const target = candidates.find((element) =>
+                    element.getClientRects().length > 0 &&
+                    !element.closest('[data-type="NodeBlockQueryEmbed"]') &&
+                    element.closest(".protyle-wysiwyg") === wysiwyg);
+                if (!target) continue;
+                wysiwyg.querySelectorAll(".protyle-wysiwyg--hl").forEach((element) => element.classList.remove("protyle-wysiwyg--hl"));
+                target.scrollIntoView({ behavior: "smooth", block: "center" });
+                target.classList.add("protyle-wysiwyg--hl");
+                const removeHighlight = () => target.classList.remove("protyle-wysiwyg--hl");
+                window.setTimeout(removeHighlight, 2000);
+                return true;
+            }
+        } catch (error) {
+            console.warn("[siyuan-link-explorer] scroll to block failed", error);
+        }
+        // The block is not rendered yet (dynamic loading, another tab/split):
+        // let SiYuan open/highlight it with its native block-locating path.
+        try {
+            openTab({ app: this.app, doc: { id: blockID, action: ["cb-get-hl"] as any } });
+            return true;
+        } catch (error) {
+            console.error("[siyuan-link-explorer] open block failed", error);
+            return false;
+        }
+    }
+
+    private findSourceBlockInDom(docID: string, item: LinkItem): string {
+        const url = String(item.url || "") || (/^siyuan:\/\//i.test(item.meta || "") ? item.meta : "");
+        const targetID = item.kind === "reference" || item.kind === "embed" ? String(item.id || "") : "";
+        try {
+            for (const editor of getAllEditor()) {
+                const protyle = editor?.protyle as any;
+                const wysiwyg = protyle?.wysiwyg?.element as HTMLElement | undefined;
+                if (!protyle || !wysiwyg || protyle.block?.rootID !== docID) continue;
+                if (url) {
+                    for (const attr of ["data-href", "href", "data-src", "src", "data-assets"]) {
+                        const elements = Array.from(wysiwyg.querySelectorAll<HTMLElement>(`[${attr}]`));
+                        for (const element of elements) {
+                            if (!urlMatches(element.getAttribute(attr), url)) continue;
+                            const blockID = this.closestSourceBlockID(element, wysiwyg);
+                            if (blockID) return blockID;
+                        }
+                    }
+                }
+                if (targetID) {
+                    const refs = Array.from(wysiwyg.querySelectorAll<HTMLElement>('[data-type~="block-ref"][data-id]'));
+                    for (const element of refs) {
+                        if (element.getAttribute("data-id") !== targetID) continue;
+                        const blockID = this.closestSourceBlockID(element, wysiwyg);
+                        if (blockID) return blockID;
+                    }
+                }
+            }
+        } catch (error) {
+            console.warn("[siyuan-link-explorer] DOM source lookup failed", error);
+        }
+        return "";
+    }
+
+    private closestSourceBlockID(element: Element, wysiwyg: HTMLElement): string {
+        const block = element.closest<HTMLElement>("[data-node-id]");
+        if (!block || block === wysiwyg) return "";
+        if (block.closest('[data-type="NodeBlockQueryEmbed"]')) return "";
+        if (block.closest(".protyle-wysiwyg") !== wysiwyg) return "";
+        const id = block.getAttribute("data-node-id") || "";
+        return ID_RE.test(id) ? id : "";
+    }
+
+    private sourceSearchNeedles(item: LinkItem): string[] {
+        const needles: string[] = [];
+        const url = String(item.url || "").trim();
+        if (url) {
+            needles.push(url);
+            if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) {
+                const withoutQuery = url.split(/[?#]/)[0];
+                if (withoutQuery && withoutQuery !== url) needles.push(withoutQuery);
+            }
+        }
+        if (/^siyuan:\/\//i.test(item.meta || "")) needles.push(item.meta);
+        if (item.kind === "reference" || item.kind === "embed") {
+            const targetID = String(item.id || "");
+            if (targetID) needles.push(`siyuan://blocks/${targetID}`, `((${targetID}`, `(( ${targetID}`);
+        }
+        return Array.from(new Set(needles.filter(Boolean)));
+    }
+
+    private async findSourceBlockByMarkdown(docID: string, item: LinkItem): Promise<string> {
+        const needles = this.sourceSearchNeedles(item);
+        if (!needles.length) return "";
+        try {
+            const rows = await this.post<Array<{ id?: string }>>("/api/query/sql", {
+                stmt: `SELECT id FROM blocks WHERE root_id = '${docID}' ` +
+                    `AND type NOT IN ('d', 'l', 'i', 'b', 's') LIMIT 1500`,
+            });
+            const ids = (rows || []).map((row) => String(row.id || "")).filter((id) => ID_RE.test(id));
+            let bestID = "";
+            let bestLength = Infinity;
+            for (let index = 0; index < ids.length; index += 200) {
+                const chunk = ids.slice(index, index + 200);
+                const response = await fetchSyncPost("/api/block/getBlockKramdowns", { ids: chunk });
+                if (response?.code !== 0 || !response.data) continue;
+                const kramdowns = response.data as Record<string, string>;
+                for (const id of chunk) {
+                    const markdown = kramdowns[id];
+                    if (!markdown) continue;
+                    const decoded = decodeEntities(markdown);
+                    if (!needles.some((needle) => markdown.includes(needle) || decoded.includes(needle))) continue;
+                    if (markdown.length < bestLength) {
+                        bestLength = markdown.length;
+                        bestID = id;
+                    }
+                }
+            }
+            return bestID;
+        } catch (error) {
+            return "";
+        }
+    }
+
     private async openIsolatedDocs() {
         let notebookID = linkState.notebookID || this.currentNotebookID();
         if (!notebookID || !ID_RE.test(notebookID)) {
@@ -1132,6 +1307,14 @@ export default class LinkExplorer extends Plugin {
         event.preventDefault();
         event.stopPropagation();
         const menu = new Menu("link-explorer-item");
+        if (this.canLocateItem(item)) {
+            menu.addItem({
+                icon: "iconSearch",
+                label: this.t("locateInDoc", "Locate in document"),
+                click: () => void this.locateItem(item),
+            });
+            menu.addSeparator();
+        }
         if (item.kind === "external") {
             menu.addItem({
                 icon: "iconLink",

@@ -80,6 +80,8 @@
   "openInSplitBottom": "Open in split bottom",
   "openSourceDoc": "Open source document",
   "openTargetDoc": "Open target document",
+  "locateInDoc": "Locate in document",
+  "locateFailed": "Could not locate this link in the document; its block may not be loaded yet",
   "copied": "Copied",
   "copyFailed": "Copy failed",
   "showOnly": "Show only",

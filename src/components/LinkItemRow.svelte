@@ -5,13 +5,15 @@
         item: LinkItem;
         labels: Record<string, string>;
         flow: "out" | "in" | "dead";
+        locatable?: boolean;
         onOpen: (item: LinkItem) => void;
+        onLocate: (item: LinkItem) => void;
         onHover: (item: LinkItem) => void;
         onLeave: (item: LinkItem) => void;
         onContextMenu: (event: MouseEvent, item: LinkItem) => void;
     }
 
-    let { item, labels, flow, onOpen, onHover, onLeave, onContextMenu }: Props = $props();
+    let { item, labels, flow, locatable = false, onOpen, onLocate, onHover, onLeave, onContextMenu }: Props = $props();
 
     const ASSET_LABEL_KEYS: Record<string, string> = {
         image: "assetImage",
@@ -66,6 +68,7 @@
     );
 
     function onKeyDown(event: KeyboardEvent) {
+        if ((event.target as HTMLElement | null)?.closest(".le-item__locate")) return;
         if (event.key === "Enter") {
             event.preventDefault();
             onOpen(item);
@@ -79,12 +82,20 @@
         const next = items[index + (event.key === "ArrowDown" ? 1 : -1)];
         next?.focus();
     }
+
+    function onLocateClick(event: MouseEvent) {
+        event.preventDefault();
+        event.stopPropagation();
+        onLocate(item);
+    }
 </script>
 
-<button
-    type="button"
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- the row opens the link and hosts a separate locate button -->
+<div
     class="le-item"
     class:le-item--dead={flow === "dead"}
+    role="button"
+    tabindex="0"
     title={item.fullContext || item.context || item.title}
     onclick={() => onOpen(item)}
     onkeydown={onKeyDown}
@@ -116,8 +127,26 @@
         {#if showMeta}
             <span class="le-item__meta">{item.meta}</span>
         {/if}
+        {#if locatable}
+            <button
+                type="button"
+                class="le-item__locate"
+                title={labels.locateInDoc}
+                aria-label={labels.locateInDoc}
+                onclick={onLocateClick}
+                onkeydown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                }}
+            >
+                <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                    <circle cx="8" cy="8" r="4.1" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M8 1.4V3.9M8 12.1v2.5M1.4 8H3.9M12.1 8h2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                    <circle cx="8" cy="8" r="1.15" fill="currentColor" />
+                </svg>
+            </button>
+        {/if}
     </span>
-</button>
+</div>
 
 <style>
     .le-item {
@@ -250,5 +279,30 @@
         color: var(--b3-theme-on-surface);
         font-size: 0.846em;
         opacity: 0.8;
+    }
+
+    .le-item__locate {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.7em;
+        height: 1.7em;
+        margin: -0.3em -0.3em -0.3em auto;
+        padding: 0;
+        border: 0;
+        border-radius: 0.308em;
+        background: transparent;
+        color: var(--b3-theme-on-surface);
+        cursor: pointer;
+        opacity: 0.65;
+    }
+
+    .le-item__locate:hover,
+    .le-item__locate:focus-visible {
+        background: var(--b3-theme-surface-lighter);
+        color: var(--b3-theme-primary);
+        opacity: 1;
+        outline: none;
     }
 </style>

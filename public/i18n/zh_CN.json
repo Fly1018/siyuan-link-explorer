@@ -80,6 +80,8 @@
   "openInSplitBottom": "在底部分屏打开",
   "openSourceDoc": "打开来源文档",
   "openTargetDoc": "打开目标文档",
+  "locateInDoc": "定位到正文位置",
+  "locateFailed": "未能在本文档中定位该链接，可能所在块尚未加载",
   "copied": "已复制",
   "copyFailed": "复制失败",
   "showOnly": "只看",

@@ -14,6 +14,7 @@ A SiYuan dock plugin that collects every link around the current document — ou
 - **Notebook health**: dead links, missing assets, and the most-linked documents for the whole notebook.
 - **Copy a link report**: copy the current list as Markdown in one click.
 - **Every row is clickable**: block references jump to and highlight the target, external links open in your default browser, assets open in a SiYuan tab.
+- **Jump back to the source**: the locate button at the end of a row (or “Locate in document” in the context menu) scrolls to and highlights the block in the current document where the link appears.
 - **Direction at a glance**: outgoing rows read “this document → target”; backlinks and mentions read “source → this document”.
 
 ## Usage
@@ -21,6 +22,12 @@ A SiYuan dock plugin that collects every link around the current document — ou
 1. Enable **Link Overview** in Bazaar → Downloaded → Plugins.
 2. Open any document and click the link icon in the right dock.
 3. The panel lists the document’s six link types. Click a row to jump.
+
+### Locate in the document
+
+Clicking a row keeps its original behavior (block references jump to the target, external links open the browser, assets open the file). To jump to where the link appears in the current document, click the locate icon at the end of the row, or right-click the row and choose **Locate in document**. The panel scrolls to the source block and highlights it.
+
+Locating is available for entries whose source is in the current document: outgoing links, dead links, external links, asset references, and self-referencing backlinks. Backlinks from other documents and mentions do not show the locate button.
 
 ### Show one category
 

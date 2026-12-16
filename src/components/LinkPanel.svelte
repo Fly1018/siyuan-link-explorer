@@ -14,6 +14,7 @@
         labels: Record<string, string>;
         onRefresh: () => void;
         onOpen: (item: LinkItem) => void;
+        onLocate: (item: LinkItem) => void;
         onContextMenu: (event: MouseEvent, item: LinkItem) => void;
         onSettingsChange: (settings: typeof linkSettings) => void;
         onOpenSettings: () => void;
@@ -28,7 +29,7 @@
     }
 
     let {
-        labels, onRefresh, onOpen, onContextMenu, onSettingsChange, onOpenSettings,
+        labels, onRefresh, onOpen, onLocate, onContextMenu, onSettingsChange, onOpenSettings,
         onScopeChange, onShowIsolated, onCloseIsolated, onOpenIsolated,
         onShowHealth, onCloseHealth, onOpenHealthDoc, onCopyReport,
     }: Props = $props();
@@ -83,6 +84,15 @@
         const q = query.trim().toLowerCase();
         if (!q) return true;
         return `${item.title} ${item.context} ${item.meta} ${item.group}`.toLowerCase().includes(q);
+    }
+
+    function canLocate(item: LinkItem): boolean {
+        const docID = linkState.docID;
+        if (!docID) return false;
+        if (item.sourceDocID && item.sourceDocID !== docID) return false;
+        if (item.sourceBlockID) return true;
+        return item.kind === "external" || item.kind === "asset" ||
+            item.kind === "reference" || item.kind === "embed";
     }
 
     const filteredOutgoing = $derived(linkState.outgoing.filter(matches));
@@ -572,7 +582,9 @@
                                                     {item}
                                                     {labels}
                                                     flow={section.flow}
+                                                    locatable={canLocate(item)}
                                                     onOpen={() => onOpen(item)}
+                                                    onLocate={() => onLocate(item)}
                                                     onHover={onHover}
                                                     onLeave={onLeave}
                                                     {onContextMenu}

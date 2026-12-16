@@ -135,6 +135,25 @@ export function isAssetUrl(url: string): boolean {
     return url.startsWith("assets/") || (ASSET_EXT_RE.test(url) && !/^[a-z]+:/i.test(url));
 }
 
+/** Compare a DOM attribute value with the link URL collected from Markdown. */
+export function urlMatches(candidate: unknown, url: unknown): boolean {
+    const left = decodeEntities(String(candidate || "").trim());
+    const right = decodeEntities(String(url || "").trim());
+    if (!left || !right) return false;
+    if (left === right) return true;
+    try {
+        if (decodeURIComponent(left) === decodeURIComponent(right)) return true;
+    } catch (error) {
+        // Keep the raw comparison below for malformed percent-encoding.
+    }
+    // Remote URLs with different query strings are different links; relative
+    // asset paths may gain view/sync query parameters in the DOM.
+    const remote = /^[a-z][a-z0-9+.-]*:\/\//i.test(left) || /^[a-z][a-z0-9+.-]*:\/\//i.test(right);
+    if (remote) return false;
+    const withoutQuery = (value: string) => value.split(/[?#]/)[0];
+    return withoutQuery(left) === withoutQuery(right);
+}
+
 /** Count non-overlapping occurrences of a block ID inside kramdown. */
 export function countOccurrences(text: string, needle: string): number {
     if (!needle) return 0;

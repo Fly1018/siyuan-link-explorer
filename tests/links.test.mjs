@@ -8,6 +8,7 @@ import {
     fullText,
     isAssetUrl,
     parseMarkdown,
+    urlMatches,
 } from "../.test-dist/links.js";
 
 const t = (key, fallback) => ({ assetImage: "图片", assetVideo: "视频", assetAudio: "音频", assetPdf: "PDF", assetDocument: "文档", assetArchive: "压缩包", assetOther: "其他" }[key] || fallback);
@@ -118,4 +119,13 @@ test("countOccurrences counts repeated block references", () => {
     assert.equal(countOccurrences(md, id), 3);
     assert.equal(countOccurrences(md, "missing"), 0);
     assert.equal(countOccurrences(md, ""), 0);
+});
+
+test("urlMatches compares link URLs against DOM attributes", () => {
+    assert.equal(urlMatches("https://example.com/a?x=1", "https://example.com/a?x=1"), true);
+    assert.equal(urlMatches("https://example.com/a?x=1", "https://example.com/a?x=2"), false);
+    assert.equal(urlMatches("assets/a.png", "assets/a.png?box=1"), true);
+    assert.equal(urlMatches("assets/a%20b.png", "assets/a b.png"), true);
+    assert.equal(urlMatches("https://example.com/a", "https://example.com/b"), false);
+    assert.equal(urlMatches("", "assets/a.png"), false);
 });
